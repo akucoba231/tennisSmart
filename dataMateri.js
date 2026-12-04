@@ -1,5 +1,5 @@
 let materi_json = [
-  {
+ /* {
     "id": "MAT-01",
     "judul": "Sikap Siap (Ready Position)",
     "model3D": "ready_idle-compressed.glb",
@@ -13,7 +13,8 @@ let materi_json = [
       "Pandangan fokus ke arah bola dan lawan.",
       "Siap bergerak ke segala arah."
     ],
-  },
+	"video":"video/idle.mp4",
+  },*/
   /* {
     "id": "MAT-02",
     "judul": "Footwork (Gerakan Kaki)",
@@ -27,7 +28,8 @@ let materi_json = [
       "Jaga keseimbangan tubuh saat bergerak.",
       "Tempatkan tubuh pada posisi ideal sebelum memukul bola.",
       "Setelah memukul, segera kembali ke posisi siap."
-    ]
+    ],
+	"video":"video/footwork.mp4",
   }, */
   {
     "id": "MAT-03",
@@ -43,7 +45,8 @@ let materi_json = [
       "Pukul bola di samping badan setinggi pinggang.",
       "Lanjutkan ayunan ke depan atas (follow through).",
       "Kembali ke posisi siap."
-    ]
+    ],
+	"video":"video/forehand.mp4",
   },
   {
     "id": "MAT-04",
@@ -59,7 +62,8 @@ let materi_json = [
       "Pukul bola di depan badan.",
       "Lanjutkan ayunan ke arah sasaran.",
       "Kembali ke posisi siap."
-    ]
+    ],
+	"video":"video/backhand.mp4",
   },
   {
     "id": "MAT-05",
@@ -75,7 +79,8 @@ let materi_json = [
       "Saat bola turun, ayunkan raket ke atas dan pukul bola.",
       "Pukul bola sekuat dan setepat mungkin ke kotak servis lawan.",
       "Lanjutkan gerakan tubuh ke depan masuk lapangan."
-    ]
+    ],
+	"video": "video/servis.mp4",
   },
   {
     "id": "MAT-06",
@@ -91,7 +96,8 @@ let materi_json = [
       "Pukul bola sebelum memantul.",
       "Arahkan bola ke area kosong lawan.",
       "Kembali ke posisi siap."
-    ]
+    ],
+	"video":"video/volley_forehand.mp4",
   },
   {
     "id": "MAT-07",
@@ -107,7 +113,8 @@ let materi_json = [
       "Pukul bola sebelum memantul.",
       "Arahkan bola ke sisi lawan.",
       "Kembali ke posisi siap."
-    ]
+    ],
+	"video":"video/volley_backhand.mp4",
   }
 ]
 
