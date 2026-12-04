@@ -68,23 +68,102 @@ let scene3D, camera3D, renderer3D; // Instance Three.js
 // Buat instance global agar bisa diakses oleh tombol kontrol
 let materi3DViewer = null;
 
+// --- PENGATURAN TOGGLE PRELOADER 3D & CACHE SERVICE WORKER ---
+// Default: nonaktif ('false'). Aktifkan lewat setPreloader3D(true) / setCache3D(true) atau togglePreloader3D() / toggleCache3D()
+const STORAGE_KEY_PRELOADER_3D = 'enable_3d_preloader';
+const STORAGE_KEY_CACHE_3D = 'enable_3d_cache';
+
+function isPreloader3DEnabled() {
+    return localStorage.getItem(STORAGE_KEY_PRELOADER_3D) === 'true';
+}
+
+function isCache3DEnabled() {
+    return localStorage.getItem(STORAGE_KEY_CACHE_3D) === 'true';
+}
+
+async function setCache3D(enabled) {
+    const nextState = Boolean(enabled);
+    localStorage.setItem(STORAGE_KEY_CACHE_3D, String(nextState));
+
+    if (!('serviceWorker' in navigator)) {
+        return nextState;
+    }
+
+    if (nextState) {
+        try {
+            await navigator.serviceWorker.register('sw.js');
+            console.log('[ServiceWorker] Registrasi berhasil (Cache 3D aktif).');
+        } catch (err) {
+            console.warn('[ServiceWorker] Registrasi gagal:', err);
+        }
+    } else {
+        try {
+            const registrations = await navigator.serviceWorker.getRegistrations();
+            await Promise.all(registrations.map(reg => reg.unregister()));
+
+            if ('caches' in window) {
+                const cacheNames = await caches.keys();
+                await Promise.all(cacheNames.map(name => caches.delete(name)));
+            }
+            console.log('[ServiceWorker] Dinonaktifkan dan cache dibersihkan.');
+        } catch (err) {
+            console.warn('[ServiceWorker] Gagal menonaktifkan/membersihkan cache:', err);
+        }
+    }
+
+    return nextState;
+}
+
+async function toggleCache3D(forceState) {
+    const targetState = typeof forceState === 'boolean' ? forceState : !isCache3DEnabled();
+    return await setCache3D(targetState);
+}
+
+async function setPreloader3D(enabled) {
+    const nextState = Boolean(enabled);
+    localStorage.setItem(STORAGE_KEY_PRELOADER_3D, String(nextState));
+
+    const overlay = document.getElementById('preload-overlay');
+    if (nextState) {
+        await runPreloader();
+    } else if (overlay) {
+        overlay.style.display = 'none';
+    }
+
+    return nextState;
+}
+
+async function togglePreloader3D(forceState) {
+    const targetState = typeof forceState === 'boolean' ? forceState : !isPreloader3DEnabled();
+    return await setPreloader3D(targetState);
+}
+
+window.isPreloader3DEnabled = isPreloader3DEnabled;
+window.isCache3DEnabled = isCache3DEnabled;
+window.setPreloader3D = setPreloader3D;
+window.togglePreloader3D = togglePreloader3D;
+window.setCache3D = setCache3D;
+window.toggleCache3D = toggleCache3D;
+
 // --- INISIALISASI SAAT HALAMAN DIMUAT ---
 document.addEventListener("DOMContentLoaded", async () => {
     initNavigation();
     initAuth();
-    
-    // 0. Daftarkan Service Worker
-    if ('serviceWorker' in navigator) {
-        try {
-            await navigator.serviceWorker.register('sw.js');
-            console.log('[ServiceWorker] Registrasi berhasil.');
-        } catch (err) {
-            console.warn('[ServiceWorker] Registrasi gagal:', err);
-        }
+
+    // 0. Service Worker & Cache 3D (sesuai status toggle, default nonaktif)
+    if (isCache3DEnabled()) {
+        await setCache3D(true);
+    } else {
+        await setCache3D(false);
     }
 
-    // 1. Tampilkan dan jalankan Preloader
-    await runPreloader();
+    // 1. Preloader 3D (sesuai status toggle, default nonaktif)
+    if (isPreloader3DEnabled()) {
+        await runPreloader();
+    } else {
+        const overlay = document.getElementById('preload-overlay');
+        if (overlay) overlay.style.display = 'none';
+    }
 
     // 2. Lanjutkan ke pengecekan sesi (akan masuk ke Login atau Dashboard)
     checkExistingSession();
@@ -246,7 +325,11 @@ async function navigateTo(viewId) {
         if (viewId === 'view-evaluation') await renderEvaluation();
         
         // TAMBAHKAN BARIS INI:
-        if (viewId === 'view-material-3d') renderMaterial3D();
+        if (viewId === 'view-material-3d') {
+            renderMaterial3D();
+        } else {
+            stopMateriVideo();
+        }
 
 
     }
@@ -496,9 +579,7 @@ async function renderProgressDetail(targetUserId, isCoachView) {
     const tbody = document.getElementById('tbody-athlete-history');
     tbody.innerHTML = '';
     
-    if (semuaRiwayat.length === 0) {
-        tbody.innerHTML = '<tr><td colspan="5" style="text-align:center;">Belum ada riwayat aktivitas.</td></tr>';
-    } else {
+    if (semuaRiwayat.length > 0) {
         semuaRiwayat.forEach((item,index) => {
             //console.log(item);
             const badgeColor = item.jenis === 'Assesment' ? '#1E56A0' : '#4CAF50';
@@ -529,6 +610,7 @@ async function renderProgressDetail(targetUserId, isCoachView) {
         bLengthChange: false,       // Sembunyikan opsi "Show [10] entries" untuk menghemat ruang di layar kecil
         language: {
             search: "Cari Data:",
+            emptyTable: "Belum ada riwayat aktivitas.",
             info: "Menampilkan _START_ - _END_ dari _TOTAL_ riwayat",
             infoEmpty: "Tidak ada data riwayat",
             zeroRecords: "Pencarian tidak menemukan hasil",
@@ -572,6 +654,33 @@ async function renderProgressDetail(targetUserId, isCoachView) {
     };
 }
 
+function setChartEmptyState(canvasEl, isEmpty, message = 'Atlet belum melakukan asesmen') {
+    if (!canvasEl || !canvasEl.parentElement) return;
+
+    const emptyId = `${canvasEl.id}-empty-msg`;
+    let emptyEl = document.getElementById(emptyId);
+
+    if (isEmpty) {
+        canvasEl.style.display = 'none';
+        if (!emptyEl) {
+            emptyEl = document.createElement('p');
+            emptyEl.id = emptyId;
+            emptyEl.style.textAlign = 'center';
+            emptyEl.style.color = '#64748B';
+            emptyEl.style.padding = '24px 12px';
+            emptyEl.style.margin = '0';
+            emptyEl.style.fontSize = '0.9rem';
+            emptyEl.style.fontStyle = 'italic';
+            canvasEl.parentElement.appendChild(emptyEl);
+        }
+        emptyEl.textContent = message;
+        emptyEl.style.display = 'block';
+    } else {
+        canvasEl.style.display = 'block';
+        if (emptyEl) emptyEl.style.display = 'none';
+    }
+}
+
 // Fungsi asisten untuk merender ulang chart Line (dan Radar jika pelatih) di halaman detail ini
 // Fungsi asisten untuk merender ulang chart Line & Radar di halaman rincian progress
 async function renderProgressCharts(targetUserId, isCoachView) {
@@ -585,15 +694,18 @@ async function renderProgressCharts(targetUserId, isCoachView) {
     const masterAss = await fetchAPI('tb_master_assessment') || [];
     const riwayatTarget = targetUserId ? riwayat.filter(r => r.user_id === targetUserId) : [];
 
-    // Jika kosong, render chart melompong
+    // Jika kosong, sembunyikan canvas dan tampilkan keterangan
     if (riwayatTarget.length === 0) {
-        if(ctxLine) {
-            chartProgressLine = new Chart(ctxLine.getContext('2d'), { type: 'line', data: { labels: ['Belum Ada Data'], datasets: [] }});
-        }
-        if(ctxRadar && isCoachView) {
-            chartProgressRadar = new Chart(ctxRadar.getContext('2d'), { type: 'radar', data: { labels: ['Kosong'], datasets: [] }});
+        setChartEmptyState(ctxLine, true, 'Atlet belum melakukan asesmen');
+        if (isCoachView) {
+            setChartEmptyState(ctxRadar, true, 'Atlet belum melakukan asesmen');
         }
         return;
+    }
+
+    setChartEmptyState(ctxLine, false);
+    if (isCoachView) {
+        setChartEmptyState(ctxRadar, false);
     }
 
     // ===============================================
@@ -1975,6 +2087,7 @@ async function updateUserData(usersDB, userIndex, updatedAkun, session) {
     // FUNGSI TOMBOL KEMBALI
     btnKembaliList.forEach(btn => {
         btn.onclick = () => {
+            stopMateriVideo();
             detailView.style.display = 'none';
             listView.style.display = 'block';
             // tidak perlu stop materi3DViewer karena sudah pakai iframe
@@ -1987,6 +2100,7 @@ async function updateUserData(usersDB, userIndex, updatedAkun, session) {
     // Jika viewer modal belum disiapkan
     if (!window.modalViewerReady) {
         setup3DButtons(); // Pasang event listener tombol penutup modal
+        setupVideoFullscreenControls(); // Pasang event listener modal fullscreen & zoom video
         window.modalViewerReady = true;
     }
 
@@ -2043,26 +2157,44 @@ async function updateUserData(usersDB, userIndex, updatedAkun, session) {
             }
 
             // ========================================================
-            // 5. MUAT MODEL 3D KE TOMBOL MODAL
+            // 5. PERCABANGAN MEDIA: VIDEO MP4 ATAU MODEL 3D
             // ========================================================
-            const btnOpenModal = document.getElementById('btn-open-3d-modal');
-            if (btnOpenModal) {
-                // Simpan index animasi pada atribut data
-                btnOpenModal.dataset.animasiIndex = materi.animasi;
-                
-                // Hapus event listener lama agar tidak tertumpuk jika diklik berkali-kali
-                btnOpenModal.onclick = null;
-                btnOpenModal.onclick = () => {
-                    const animIdx = btnOpenModal.dataset.animasiIndex;
-                    const iframe = document.getElementById('iframe-3d-viewer');
-                    const modal = document.getElementById('modal-3d-viewer');
+            const canvasContainer = document.getElementById('canvas-container');
+            const videoContainer = document.getElementById('video-materi-container');
+            const videoPlayer = document.getElementById('materi-video-player');
+            const hasVideoMp4 = typeof materi.video === 'string' && materi.video.toLowerCase().includes('.mp4');
+
+            if (hasVideoMp4 && videoContainer && videoPlayer) {
+                if (canvasContainer) canvasContainer.style.display = 'none';
+                videoContainer.style.display = 'block';
+
+                videoPlayer.pause();
+                videoPlayer.src = materi.video;
+                videoPlayer.load();
+            } else {
+                stopMateriVideo();
+                if (videoContainer) videoContainer.style.display = 'none';
+                if (canvasContainer) canvasContainer.style.display = 'flex';
+
+                const btnOpenModal = document.getElementById('btn-open-3d-modal');
+                if (btnOpenModal) {
+                    // Simpan index animasi pada atribut data
+                    btnOpenModal.dataset.animasiIndex = materi.animasi;
                     
-                    if (iframe && modal) {
-                        iframe.src = `./fullView/fbx_viewer.html?${animIdx}`;
-                        modal.style.display = 'block';
-                        document.body.style.overflow = 'hidden'; // cegah scroll di belakang modal
-                    }
-                };
+                    // Hapus event listener lama agar tidak tertumpuk jika diklik berkali-kali
+                    btnOpenModal.onclick = null;
+                    btnOpenModal.onclick = () => {
+                        const animIdx = btnOpenModal.dataset.animasiIndex;
+                        const iframe = document.getElementById('iframe-3d-viewer');
+                        const modal = document.getElementById('modal-3d-viewer');
+                        
+                        if (iframe && modal) {
+                            iframe.src = `./fullView/fbx_viewer.html?${animIdx}`;
+                            modal.style.display = 'block';
+                            document.body.style.overflow = 'hidden'; // cegah scroll di belakang modal
+                        }
+                    };
+                }
             }
         };
 
@@ -2084,6 +2216,87 @@ function setup3DButtons() {
             }
         };
     }
+}
+
+function stopMateriVideo() {
+    const videoPlayer = document.getElementById('materi-video-player');
+    const videoFullscreen = document.getElementById('materi-video-fullscreen');
+    const modalFullscreen = document.getElementById('modal-video-fullscreen');
+
+    if (videoPlayer) {
+        videoPlayer.pause();
+        videoPlayer.removeAttribute('src');
+        videoPlayer.load();
+    }
+    if (videoFullscreen) {
+        videoFullscreen.pause();
+        videoFullscreen.removeAttribute('src');
+        videoFullscreen.load();
+    }
+    if (modalFullscreen && modalFullscreen.style.display !== 'none') {
+        modalFullscreen.style.display = 'none';
+        document.body.style.overflow = 'auto';
+    }
+}
+
+function setupVideoFullscreenControls() {
+    const btnOpen = document.getElementById('btn-fullscreen-video');
+    const btnClose = document.getElementById('btn-close-video-fullscreen');
+    const modal = document.getElementById('modal-video-fullscreen');
+    const inlineVideo = document.getElementById('materi-video-player');
+    const fsVideo = document.getElementById('materi-video-fullscreen');
+    const btnZoomIn = document.getElementById('btn-video-zoom-in');
+    const btnZoomOut = document.getElementById('btn-video-zoom-out');
+    const btnZoomReset = document.getElementById('btn-video-zoom-reset');
+    const zoomLabel = document.getElementById('video-zoom-label');
+
+    if (!btnOpen || !modal || !inlineVideo || !fsVideo) return;
+
+    let currentZoom = 1.0;
+    const applyZoom = (scale) => {
+        currentZoom = Math.min(3.0, Math.max(1.0, Math.round(scale * 100) / 100));
+        fsVideo.style.transform = `scale(${currentZoom})`;
+        if (zoomLabel) zoomLabel.textContent = `${Math.round(currentZoom * 100)}%`;
+    };
+
+    btnOpen.onclick = () => {
+        if (!inlineVideo.src) return;
+        const savedTime = inlineVideo.currentTime || 0;
+        const wasPlaying = !inlineVideo.paused;
+        inlineVideo.pause();
+
+        applyZoom(1.0);
+        fsVideo.src = inlineVideo.src;
+        fsVideo.load();
+        fsVideo.onloadedmetadata = () => {
+            if (savedTime > 0 && savedTime < fsVideo.duration) {
+                fsVideo.currentTime = savedTime;
+            }
+            if (wasPlaying) {
+                fsVideo.play().catch(() => {});
+            }
+        };
+
+        modal.style.display = 'block';
+        document.body.style.overflow = 'hidden';
+    };
+
+    const closeFullscreen = () => {
+        const savedTime = fsVideo.currentTime || 0;
+        fsVideo.pause();
+        modal.style.display = 'none';
+        document.body.style.overflow = 'auto';
+
+        if (inlineVideo.src && savedTime > 0) {
+            inlineVideo.currentTime = savedTime;
+        }
+        applyZoom(1.0);
+    };
+
+    if (btnClose) btnClose.onclick = closeFullscreen;
+    if (btnZoomIn) btnZoomIn.onclick = () => applyZoom(currentZoom + 0.25);
+    if (btnZoomOut) btnZoomOut.onclick = () => applyZoom(currentZoom - 0.25);
+    if (btnZoomReset) btnZoomReset.onclick = () => applyZoom(1.0);
 }
 
 function keatas(){
