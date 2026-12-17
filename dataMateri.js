@@ -80,7 +80,7 @@ let materi_json = [
       "Pukul bola sekuat dan setepat mungkin ke kotak servis lawan.",
       "Lanjutkan gerakan tubuh ke depan masuk lapangan."
     ],
-	"video": "video/servis.mp4",
+	"video": "video/servis_new.mp4",
   },
   {
     "id": "MAT-06",
@@ -97,7 +97,7 @@ let materi_json = [
       "Arahkan bola ke area kosong lawan.",
       "Kembali ke posisi siap."
     ],
-	"video":"video/volley_forehand.mp4",
+	"video":"video/volley_forehand_new.mp4",
   },
   {
     "id": "MAT-07",
